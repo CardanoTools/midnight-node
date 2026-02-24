@@ -12,7 +12,9 @@
 // limitations under the License.
 
 use async_trait::async_trait;
-use midnight_node_ledger_helpers::{SerdeTransaction, ShieldedTokenType, UnshieldedTokenType};
+use midnight_node_ledger_helpers::{
+	BuildUtxoSpend, SerdeTransaction, ShieldedTokenType, UnshieldedTokenType,
+};
 use std::{collections::HashMap, sync::Arc};
 use tokio::{sync::Semaphore, task::JoinError};
 
@@ -117,18 +119,20 @@ impl BatchesBuilder {
 		output_wallets: Vec<WalletSeed>,
 		amount_to_send_per_output: u128,
 	) -> HashMap<u16, Box<dyn BuildIntent<DefaultDB>>> {
-		let utxo_spend_info = UtxoSpendInfo {
-			value: self.initial_unshielded_intent_value,
-			owner: funding_seed,
-			token_type: self.unshielded_token_type,
-			intent_hash: None,
-			output_number: None,
-		};
+		let (already_spent, inputs) = UtxoSpendInfo::min_match_utxos(
+			context,
+			funding_seed,
+			self.initial_unshielded_intent_value,
+			self.unshielded_token_type,
+		);
 
-		let funding_wallet = context.clone().wallet_from_seed(funding_seed);
-		let min_match_utxo = utxo_spend_info.min_match_utxo(context, &funding_wallet);
-
-		let input_info = Box::new(utxo_spend_info);
+		let inputs: Vec<Box<dyn BuildUtxoSpend<DefaultDB>>> = inputs
+			.into_iter()
+			.map(|input| {
+				let input: Box<dyn BuildUtxoSpend<DefaultDB>> = Box::new(input);
+				input
+			})
+			.collect();
 
 		// Outputs info
 		let mut outputs_info: Vec<Box<dyn BuildUtxoOutput<DefaultDB>>> = output_wallets
@@ -143,7 +147,6 @@ impl BatchesBuilder {
 			})
 			.collect();
 
-		let already_spent = min_match_utxo.value;
 		let remaining_nights =
 			already_spent - (amount_to_send_per_output * output_wallets.len() as u128);
 
@@ -159,7 +162,7 @@ impl BatchesBuilder {
 		}
 
 		let guaranteed_unshielded_offer_info =
-			UnshieldedOfferInfo { inputs: vec![input_info], outputs: outputs_info };
+			UnshieldedOfferInfo { inputs, outputs: outputs_info };
 
 		let intent_info = IntentInfo {
 			guaranteed_unshielded_offer: Some(guaranteed_unshielded_offer_info),

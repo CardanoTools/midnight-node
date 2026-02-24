@@ -25,9 +25,9 @@ pub struct UnshieldedOfferInfo<D: DB + Clone> {
 
 impl<D: DB + Clone> UnshieldedOfferInfo<D> {
 	pub fn build(&self, context: Arc<LedgerContext<D>>) -> Sp<UnshieldedOffer<Signature, D>, D> {
-		let inputs = self.build_inputs(context.clone());
+		let mut inputs = self.build_inputs(context.clone());
 		let mut outputs = self.build_outputs(context.clone());
-
+		inputs.sort();
 		outputs.sort();
 
 		let unshielded_offer = UnshieldedOffer {

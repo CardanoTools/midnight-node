@@ -12,10 +12,8 @@
 // limitations under the License.
 
 use super::{
-	DB, IntentHash, LedgerContext, SigningKey, Sp, UnshieldedTokenType, Utxo, UtxoSpend, Wallet,
-	WalletSeed,
+	DB, IntentHash, LedgerContext, SigningKey, UnshieldedTokenType, UtxoSpend, WalletSeed,
 };
-use itertools::Itertools;
 use std::sync::Arc;
 
 pub struct UtxoSpendInfo<O> {
@@ -32,49 +30,77 @@ pub trait BuildUtxoSpend<D: DB + Clone>: Send + Sync {
 }
 
 impl UtxoSpendInfo<WalletSeed> {
-	pub fn min_match_utxo<D: DB + Clone>(
-		&self,
+	/// Returns a vector of UtxoSpendInfo matching Utxos selected from the wallet to cover required_value
+	/// of a token_type from the wallet specified by seed.
+	pub fn min_match_utxos<D: DB + Clone>(
 		context: Arc<LedgerContext<D>>,
-		wallet: &Wallet<D>,
-	) -> Sp<Utxo, D> {
+		seed: WalletSeed,
+		required_value: u128,
+		token_type: UnshieldedTokenType,
+	) -> (u128, Vec<UtxoSpendInfo<WalletSeed>>) {
 		context.with_ledger_state(|ledger_state| {
-			let owner = wallet.unshielded.signing_key().verifying_key();
-
-			ledger_state
-				.utxo
-				.utxos
-				.iter()
-				.filter(|utxo| {
-					utxo.0.type_ == self.token_type
-						&& utxo.0.value >= self.value
-						&& utxo.0.owner == owner.clone().into()
-						&& self.intent_hash.is_none_or(|h| utxo.0.intent_hash == h)
-						&& self.output_number.is_none_or(|o| utxo.0.output_no == o)
-				})
-				.sorted_by_key(|utxo| utxo.0.value)
-				.next()
-				.unwrap_or_else(|| {
-					panic!(
-						"There are no fundings of token {:?} and amount >= {:?} to spend by Wallet {:?}",
-						self.token_type, self.value, wallet
-					);
-				})
-				.0
-				.clone()
+			context.with_wallet_from_seed(seed, |wallet| {
+				let owner = wallet.unshielded.signing_key().verifying_key();
+				let matching_inputs = ledger_state
+					.utxo
+					.utxos
+					.iter()
+					.filter(|utxo| {
+						utxo.0.type_ == token_type && utxo.0.owner == owner.clone().into()
+					})
+					.map(|utxo| UtxoSpendInfo {
+						value: utxo.0.value,
+						owner: seed,
+						token_type: utxo.0.type_,
+						intent_hash: Some(utxo.0.intent_hash),
+						output_number: Some(utxo.0.output_no),
+					})
+					.collect();
+				Self::select_inputs(matching_inputs, required_value).expect(&format!(
+					"Could not select UTXOs with {:?} of {:?} from {:?}",
+					required_value, token_type, wallet
+				))
+			})
 		})
+	}
+
+	fn select_inputs<O>(
+		mut inputs: Vec<UtxoSpendInfo<O>>,
+		required: u128,
+	) -> Option<(u128, Vec<UtxoSpendInfo<O>>)> {
+		let mut total = 0u128;
+		let mut selected = vec![];
+		while !inputs.is_empty() {
+			let idx = inputs
+				.iter()
+				.position(|qi| qi.value + total > required)
+				.unwrap_or(inputs.len() - 1);
+			let utxo = inputs.swap_remove(idx);
+			total += utxo.value;
+			selected.push(utxo);
+			if total >= required {
+				return Some((total, selected));
+			}
+		}
+		return None;
 	}
 }
 
 impl<D: DB + Clone> BuildUtxoSpend<D> for UtxoSpendInfo<WalletSeed> {
 	fn build(&self, context: Arc<LedgerContext<D>>) -> UtxoSpend {
 		context.with_wallet_from_seed(self.owner, |wallet| {
-			let utxo = self.min_match_utxo(context.clone(), wallet);
+			let owner = wallet.unshielded.signing_key().verifying_key();
+
 			UtxoSpend {
-				value: utxo.value,
-				owner: wallet.unshielded.signing_key().verifying_key(),
-				type_: utxo.type_,
-				intent_hash: utxo.intent_hash,
-				output_no: utxo.output_no,
+				value: self.value,
+				owner,
+				type_: self.token_type,
+				intent_hash: self.intent_hash.expect(
+					"BuildUtxoSpend::build should be called only with intent_hash specified",
+				),
+				output_no: self.output_number.expect(
+					"BuildUtxoSpend::build should be called only with output_number specified",
+				),
 			}
 		})
 	}
