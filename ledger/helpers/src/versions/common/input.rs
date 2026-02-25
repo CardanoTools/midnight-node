@@ -56,7 +56,7 @@ impl InputInfo<WalletSeed> {
 			.first()
 			.unwrap_or_else(|| {
 				panic!(
-					"There in no single UTXO with {:?} and amount >= {:?} to spend by {:?}",
+					"There is no single UTXO with {:?} and amount >= {:?} to spend by {:?}",
 					self.token_type, self.value, wallet
 				)
 			})
