@@ -56,10 +56,12 @@ impl UtxoSpendInfo<WalletSeed> {
 						output_number: Some(utxo.0.output_no),
 					})
 					.collect();
-				Self::select_inputs(matching_inputs, required_value).expect(&format!(
-					"Could not select UTXOs with {:?} of {:?} from {:?}",
-					required_value, token_type, wallet
-				))
+				Self::select_inputs(matching_inputs, required_value).unwrap_or_else(|| {
+					panic!(
+						"Could not select UTXOs with {:?} of {:?} from {:?}",
+						required_value, token_type, wallet
+					)
+				})
 			})
 		})
 	}
@@ -82,7 +84,7 @@ impl UtxoSpendInfo<WalletSeed> {
 				return Some((total, selected));
 			}
 		}
-		return None;
+		None
 	}
 }
 
