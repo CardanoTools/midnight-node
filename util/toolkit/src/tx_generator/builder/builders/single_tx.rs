@@ -227,7 +227,7 @@ impl SingleTxBuilder {
 	) -> HashMap<u16, Box<dyn BuildIntent<DefaultDB>>> {
 		let total_required = amount_to_send_per_output * output_wallets.len() as u128;
 
-		let (inputs_amount, inputs_info) = UtxoSpendInfo::min_match_utxos(
+		let (inputs_amount, inputs_info) = UtxoSpendInfo::utxos_to_cover_value(
 			context.clone(),
 			source_seed,
 			total_required,

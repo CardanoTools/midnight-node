@@ -119,7 +119,7 @@ impl BatchesBuilder {
 		output_wallets: Vec<WalletSeed>,
 		amount_to_send_per_output: u128,
 	) -> HashMap<u16, Box<dyn BuildIntent<DefaultDB>>> {
-		let (already_spent, inputs) = UtxoSpendInfo::min_match_utxos(
+		let (already_spent, inputs) = UtxoSpendInfo::utxos_to_cover_value(
 			context,
 			funding_seed,
 			self.initial_unshielded_intent_value,
