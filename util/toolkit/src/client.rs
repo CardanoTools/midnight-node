@@ -88,7 +88,7 @@ impl MidnightNodeClient {
 			Some(hash) => self.api.storage().at(hash),
 			None => self.api.storage().at_latest().await?,
 		};
-		let state_key = storage.fetch(&storage_query).await?.map(|v| v.0);
+		let state_key = storage.fetch(&storage_query).await?;
 		Ok(state_key)
 	}
 
